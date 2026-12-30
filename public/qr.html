@@ -16,8 +16,9 @@
     .timer { font-size: 2.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
     button { font: inherit; width: 100%; padding: 12px; border-radius: 10px; border: none; font-weight: 700; cursor: pointer; background: var(--accent); color: #052e16; }
     button.warn { background: var(--warn); color: #111; }
-    button.secondary { background: #1f2937; color: var(--text); }
+    button.secondary { background: #1f2937; color: var(--text); border: 1px solid var(--border); }
     .err { color: #f87171; font-size: 0.85rem; }
+    .sync-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 5px; }
   </style>
 </head>
 <body>
@@ -28,6 +29,7 @@
     <div class="badge" id="statusBadge">Checking...</div>
     <div class="timer" id="timer">00:00:00</div>
     <div id="actionArea"></div>
+    <div class="muted" style="font-size:0.8rem"><span class="sync-dot"></span>Auto-syncing live</div>
     <div class="err" id="errMsg"></div>
     <button class="secondary" onclick="loadState()">Refresh</button>
   </div>
@@ -61,7 +63,6 @@
 
     async function loadState() {
       const errEl = document.getElementById("errMsg");
-      errEl.textContent = "";
       try {
         if (!TABLE_ID) throw new Error("Missing ?table= parameter in QR URL.");
         const cfg = await api(`/tenant?action=config&parlorId=${encodeURIComponent(PARLOR_ID)}`);
@@ -72,6 +73,7 @@
         const ses = await api(`/sessions?action=list&parlorId=${encodeURIComponent(PARLOR_ID)}`);
         currentSession = (ses.sessions || []).find(s => s.tableId === TABLE_ID && s.status !== "CLOSED_PAID") || null;
 
+        errEl.textContent = "";
         document.getElementById("parlorName").textContent = parlor.name;
         document.getElementById("tableTitle").textContent = table.name;
         document.getElementById("rateInfo").textContent = `${table.gameType} • ${parlor.currency} ${table.hourlyRate}/hr (min ${table.minMinutes}m)`;
@@ -122,6 +124,10 @@
         ? fmtElapsed(currentSession.startedAt, currentSession.endRequestedAt || currentSession.endedAt)
         : "00:00:00";
     }, 1000);
+
+    setInterval(() => {
+      if (!document.hidden) loadState();
+    }, 3000);
 
     loadState();
   </script>
