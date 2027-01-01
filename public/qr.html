@@ -1,135 +1,55 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Table QR</title>
-  <style>
-    :root { --bg: #0b1120; --card: #111827; --border: #1f2937; --text: #f3f4f6; --muted: #9ca3af; --accent: #10b981; --warn: #f59e0b; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); display: grid; place-items: center; min-height: 100vh; padding: 16px; }
-    .card { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px; display: grid; gap: 14px; text-align: center; }
-    .muted { color: var(--muted); font-size: 0.9rem; }
-    .badge { display: inline-block; margin: 0 auto; font-size: 0.8rem; padding: 4px 10px; border-radius: 999px; background: #1f2937; font-weight: 600; }
-    .badge.live { background: rgba(16,185,129,.2); color: #34d399; }
-    .badge.pending { background: rgba(245,158,11,.2); color: #fbbf24; }
-    .timer { font-size: 2.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-    button { font: inherit; width: 100%; padding: 12px; border-radius: 10px; border: none; font-weight: 700; cursor: pointer; background: var(--accent); color: #052e16; }
-    button.warn { background: var(--warn); color: #111; }
-    button.secondary { background: #1f2937; color: var(--text); border: 1px solid var(--border); }
-    .err { color: #f87171; font-size: 0.85rem; }
-    .sync-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 5px; }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080f0e">
+  <title>Billiards club</title>
+  <link rel="stylesheet" href="club/club.css">
+  <script defer src="club/atmosphere.js"></script>
+  <script defer src="club/config.js"></script>
+  <script defer src="club/service.js"></script>
+  <script defer src="club/app.js"></script>
 </head>
 <body>
-  <div class="card">
-    <div class="muted" id="parlorName">Loading...</div>
-    <h2 style="margin:0" id="tableTitle">Table</h2>
-    <div class="muted" id="rateInfo"></div>
-    <div class="badge" id="statusBadge">Checking...</div>
-    <div class="timer" id="timer">00:00:00</div>
-    <div id="actionArea"></div>
-    <div class="muted" style="font-size:0.8rem"><span class="sync-dot"></span>Auto-syncing live</div>
-    <div class="err" id="errMsg"></div>
-    <button class="secondary" onclick="loadState()">Refresh</button>
-  </div>
-
-  <script>
-    const API_BASE = "https://snooker-parlor-api-v2.azurewebsites.net/api";
-    const params = new URLSearchParams(location.search);
-    const PARLOR_ID = (params.get("parlor") || "dwarka-billiards").toLowerCase();
-    const TABLE_ID = (params.get("table") || "").trim();
-
-    let currentSession = null;
-    let parlor = null;
-    let table = null;
-
-    function fmtElapsed(startIso, endIso) {
-      if (!startIso) return "00:00:00";
-      const ms = Math.max(0, (endIso ? new Date(endIso) : new Date()) - new Date(startIso));
-      const s = Math.floor(ms / 1000);
-      return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map(v => String(v).padStart(2, "0")).join(":");
-    }
-
-    async function api(path, opts = {}) {
-      const res = await fetch(`${API_BASE}${path}`, {
-        ...opts,
-        headers: { "Content-Type": "application/json", ...(opts.headers || {}) }
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      return data;
-    }
-
-    async function loadState() {
-      const errEl = document.getElementById("errMsg");
-      try {
-        if (!TABLE_ID) throw new Error("Missing ?table= parameter in QR URL.");
-        const cfg = await api(`/tenant?action=config&parlorId=${encodeURIComponent(PARLOR_ID)}`);
-        parlor = cfg.parlor;
-        table = (cfg.tables || []).find(t => t.id === TABLE_ID);
-        if (!table) throw new Error("Table not found.");
-
-        const ses = await api(`/sessions?action=list&parlorId=${encodeURIComponent(PARLOR_ID)}`);
-        currentSession = (ses.sessions || []).find(s => s.tableId === TABLE_ID && s.status !== "CLOSED_PAID") || null;
-
-        errEl.textContent = "";
-        document.getElementById("parlorName").textContent = parlor.name;
-        document.getElementById("tableTitle").textContent = table.name;
-        document.getElementById("rateInfo").textContent = `${table.gameType} • ${parlor.currency} ${table.hourlyRate}/hr (min ${table.minMinutes}m)`;
-
-        const badge = document.getElementById("statusBadge");
-        const actions = document.getElementById("actionArea");
-
-        if (!currentSession) {
-          badge.textContent = "AVAILABLE";
-          badge.className = "badge";
-          actions.innerHTML = parlor.features?.qrSelfStartEnabled !== false
-            ? `<button onclick="startTable()">Request Start</button>`
-            : `<div class="muted">Please ask the counter to start this table.</div>`;
-        } else {
-          badge.textContent = currentSession.status;
-          badge.className = `badge ${currentSession.status === "ACTIVE" ? "live" : "pending"}`;
-          if (currentSession.status === "PENDING_OWNER_START") {
-            actions.innerHTML = `<div class="muted">Waiting for counter approval...</div>`;
-          } else if (currentSession.status === "ACTIVE") {
-            actions.innerHTML = `<button class="warn" onclick="requestEnd()">Request End (Freeze Clock)</button>`;
-          } else if (currentSession.status === "END_REQUESTED") {
-            actions.innerHTML = `<div class="muted">Clock frozen. Please settle at the counter.</div>`;
-          } else if (currentSession.status === "ENDED_UNPAID") {
-            actions.innerHTML = `<div><strong>Total: ${parlor.currency} ${currentSession.totalFee}</strong></div>`;
-          }
-        }
-      } catch (e) {
-        errEl.textContent = e.message;
-      }
-    }
-
-    async function startTable() {
-      try {
-        await api("/sessions", { method: "POST", body: JSON.stringify({ action: "start", parlorId: PARLOR_ID, tableId: TABLE_ID }) });
-        loadState();
-      } catch (e) { document.getElementById("errMsg").textContent = e.message; }
-    }
-
-    async function requestEnd() {
-      try {
-        await api("/sessions", { method: "POST", body: JSON.stringify({ action: "request_end", parlorId: PARLOR_ID, id: currentSession.id }) });
-        loadState();
-      } catch (e) { document.getElementById("errMsg").textContent = e.message; }
-    }
-
-    setInterval(() => {
-      document.getElementById("timer").textContent = currentSession
-        ? fmtElapsed(currentSession.startedAt, currentSession.endRequestedAt || currentSession.endedAt)
-        : "00:00:00";
-    }, 1000);
-
-    setInterval(() => {
-      if (!document.hidden) loadState();
-    }, 3000);
-
-    loadState();
-  </script>
+  <a class="skip" href="#main">Skip to content</a>
+  <header><div class="wrap mast">
+    <button class="brand plain" data-go="home" aria-label="Club home">
+      <svg viewBox="0 0 58 52" width="49" aria-hidden="true" fill="currentColor">
+        <path d="M24 6Q29 -1 34 6L55 42Q58 49 50 49H8Q0 49 3 42Z" stroke="currentColor" fill="none" stroke-width="2.6"/>
+        <circle cx="29" cy="17" r="5.5"/><circle cx="22.5" cy="28" r="5.5"/><circle cx="35.5" cy="28" r="5.5"/>
+        <circle cx="16" cy="39" r="5.5"/><circle cx="29" cy="39" r="5.5"/><circle cx="42" cy="39" r="5.5"/>
+      </svg><span id="brand"></span>
+    </button>
+    <nav aria-label="Club navigation" id="nav"></nav>
+    <div class="row utility">
+      <button class="circle" id="sound"></button>
+      <button class="btn ghost small" id="account"></button>
+    </div>
+  </div></header>
+  <main id="main" tabindex="-1">
+    <section id="hero">
+      <div id="photo"></div><canvas aria-hidden="true" id="chalk"></canvas>
+      <div class="wrap scene">
+        <div class="intro">
+          <div class="eyebrow">Player lounge</div>
+          <h1>Your next<br>frame <em>awaits.</em></h1>
+          <div class="row actions">
+            <button class="btn primary" id="scan" data-action="scan">Scan table QR</button>
+            <button class="btn glass" data-action="browse" id="browse">View tables</button>
+          </div>
+        </div>
+        <button class="circle" id="motion"></button>
+      </div>
+    </section>
+    <div class="wrap" id="view"></div>
+  </main>
+  <footer class="wrap line"><span id="footer"></span><button class="plain" data-action="top">Back to top ↑</button></footer>
+  <dialog id="sheet" aria-labelledby="sheet-title">
+    <div class="line"><h2 id="sheet-title"></h2><button class="circle" data-action="close" id="close" aria-label="Close"></button></div>
+    <div id="content"></div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <noscript>Enable JavaScript to view tables or request a session.</noscript>
 </body>
 </html>
